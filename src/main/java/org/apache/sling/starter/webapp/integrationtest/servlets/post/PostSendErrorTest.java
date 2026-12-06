@@ -22,15 +22,19 @@ import java.io.IOException;
 import java.io.Reader;
 import java.io.StringReader;
 import java.util.Arrays;
+import java.util.Collections;
 import java.util.regex.Pattern;
 
 import jakarta.json.Json;
 import jakarta.json.JsonObject;
 import jakarta.json.JsonReader;
+import org.apache.commons.httpclient.Header;
 import org.apache.commons.httpclient.NameValuePair;
+import org.apache.commons.httpclient.methods.PostMethod;
 import org.apache.sling.api.request.header.MediaRangeList;
 import org.apache.sling.commons.testing.integration.HttpTestBase;
 import org.apache.sling.servlets.post.SlingPostConstants;
+import org.apache.sling.starter.webapp.integrationtest.util.ErrorHandlingConfiguration;
 
 /** Test the various status options for POST, SLING-10006 */
 public class PostSendErrorTest extends HttpTestBase {
@@ -41,6 +45,11 @@ public class PostSendErrorTest extends HttpTestBase {
      * expect html response, :sendError=true and the operation was not successful
      */
     public void testNotSuccessfulWithHtmlResponseAndSendError() throws IOException {
+        httpClient
+                .getHostConfiguration()
+                .getParams()
+                .setParameter(
+                        "http.default-headers", Collections.singletonList(new Header("Accept", CONTENT_TYPE_HTML)));
         // clear state to do the call as anonymous
         httpClient.getState().clear();
 
@@ -88,9 +97,36 @@ public class PostSendErrorTest extends HttpTestBase {
     }
 
     /**
-     * expect json response, :sendError=true and the operation was not successful
+     * Non-HTML errors are empty with the default Engine error handler.
      */
     public void testNotSuccessfulWithJsonResponseAndSendError() throws IOException {
+        httpClient.getState().clear();
+        PostMethod post = new PostMethod(HTTP_BASE_URL + "/" + postPath);
+        post.setRequestHeader("Accept", CONTENT_TYPE_JSON);
+        post.addParameter(SlingPostConstants.RP_SEND_ERROR, "true");
+        post.addParameter(SlingPostConstants.RP_NODE_NAME_HINT, "test");
+        try {
+            assertEquals(500, httpClient.executeMethod(post));
+            assertEquals("Non-HTML errors must have an empty body", "", post.getResponseBodyAsString());
+            assertNull("An empty error response has no Content-Type", post.getResponseHeader("Content-Type"));
+        } finally {
+            post.releaseConnection();
+        }
+    }
+
+    public void testNotSuccessfulWithJsonResponseAndSendErrorWithLegacyErrorHandler() throws Exception {
+        try (ErrorHandlingConfiguration configuration = new ErrorHandlingConfiguration()) {
+            configuration.useLegacyErrorHandling();
+            assertLegacyJsonErrorResponse();
+        }
+    }
+
+    private void assertLegacyJsonErrorResponse() throws IOException {
+        httpClient
+                .getHostConfiguration()
+                .getParams()
+                .setParameter(
+                        "http.default-headers", Collections.singletonList(new Header("Accept", CONTENT_TYPE_JSON)));
         // clear state to do the call as anonymous
         httpClient.getState().clear();
 
@@ -101,8 +137,7 @@ public class PostSendErrorTest extends HttpTestBase {
                 CONTENT_TYPE_JSON,
                 Arrays.asList(
                         new NameValuePair(SlingPostConstants.RP_SEND_ERROR, "true"),
-                        new NameValuePair(SlingPostConstants.RP_NODE_NAME_HINT, "test"),
-                        new NameValuePair(MediaRangeList.PARAM_ACCEPT, "application/json,/;q=0.9")),
+                        new NameValuePair(SlingPostConstants.RP_NODE_NAME_HINT, "test")),
                 500,
                 "POST");
         assertNotNull(content);
