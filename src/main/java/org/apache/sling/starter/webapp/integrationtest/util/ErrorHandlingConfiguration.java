@@ -18,16 +18,14 @@
  */
 package org.apache.sling.starter.webapp.integrationtest.util;
 
-import java.io.StringReader;
+import java.net.URI;
 import java.util.HashMap;
 import java.util.Map;
 import java.util.UUID;
 
-import jakarta.json.Json;
-import jakarta.json.JsonObject;
-import jakarta.json.JsonReader;
 import org.apache.commons.httpclient.methods.GetMethod;
 import org.apache.sling.commons.testing.integration.HttpTest;
+import org.apache.sling.testing.clients.osgi.OsgiConsoleClient;
 
 /** Temporarily enables legacy error handling and restores the original Engine configuration. */
 public class ErrorHandlingConfiguration extends HttpTest implements AutoCloseable {
@@ -36,20 +34,13 @@ public class ErrorHandlingConfiguration extends HttpTest implements AutoCloseabl
     private static final String PROPERTY = "enable.accept.header.check";
     private static final String CONFIG_URL = HTTP_BASE_URL + "/system/console/configMgr/" + PID;
 
-    private final JsonObject originalProperties;
+    private final Map<String, Object> originalProperties;
     private final String probeUrl = HTTP_BASE_URL + "/missing-error-handler-probe-" + UUID.randomUUID() + ".json";
 
     public ErrorHandlingConfiguration() throws Exception {
         setUp();
-        try (JsonReader reader =
-                Json.createReader(new StringReader(getContent(CONFIG_URL + ".json", CONTENT_TYPE_JSON)))) {
-            if (reader.readArray().isEmpty()) {
-                originalProperties = null;
-            } else {
-                originalProperties = JsonUtil.parseObject(
-                                getContent(HTTP_BASE_URL + "/testing/GetConfigServlet.json/" + PID, CONTENT_TYPE_JSON))
-                        .getJsonObject("properties");
-            }
+        try (OsgiConsoleClient client = new OsgiConsoleClient(URI.create(HTTP_BASE_URL), "admin", "admin")) {
+            originalProperties = client.getOSGiConfiguration(PID);
         }
     }
 
@@ -64,22 +55,19 @@ public class ErrorHandlingConfiguration extends HttpTest implements AutoCloseabl
 
     @Override
     public void close() throws Exception {
-        try {
-            Map<String, String> properties = new HashMap<>();
-            properties.put("apply", "true");
+        try (OsgiConsoleClient client = new OsgiConsoleClient(URI.create(HTTP_BASE_URL), "admin", "admin")) {
             if (originalProperties == null) {
-                properties.put("delete", "true");
-                assertEquals("Removing temporary Engine configuration", 200, testClient.post(CONFIG_URL, properties));
+                client.deleteConfiguration(PID);
             } else {
-                // Unchanged values stay in ConfigAdmin with their original types.
-                properties.put("propertylist", String.join(",", originalProperties.keySet()));
-                if (originalProperties.containsKey(PROPERTY)) {
-                    properties.put(PROPERTY, originalProperties.getString(PROPERTY));
+                Map<String, Object> properties = new HashMap<>(originalProperties);
+                if (properties.isEmpty()) {
+                    // The client requires a property; ConfigAdmin always maintains service.pid.
+                    properties.put("service.pid", PID);
                 }
-                assertEquals("Restoring Engine configuration", 302, testClient.post(CONFIG_URL, properties));
+                client.editConfiguration(PID, null, properties);
             }
-            waitForErrorHandling(
-                    originalProperties == null || Boolean.parseBoolean(originalProperties.getString(PROPERTY, "true")));
+            waitForErrorHandling(originalProperties == null
+                    || Boolean.parseBoolean(String.valueOf(originalProperties.getOrDefault(PROPERTY, "true"))));
         } finally {
             tearDown();
         }
