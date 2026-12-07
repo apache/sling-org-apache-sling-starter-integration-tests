@@ -105,13 +105,11 @@ public class PostSendErrorTest extends HttpTestBase {
         post.setRequestHeader("Accept", CONTENT_TYPE_JSON);
         post.addParameter(SlingPostConstants.RP_SEND_ERROR, "true");
         post.addParameter(SlingPostConstants.RP_NODE_NAME_HINT, "test");
-        try {
-            assertEquals(500, httpClient.executeMethod(post));
-            assertEquals("Non-HTML errors must have an empty body", "", post.getResponseBodyAsString());
-            assertNull("An empty error response has no Content-Type", post.getResponseHeader("Content-Type"));
-        } finally {
-            post.releaseConnection();
-        }
+        try (CloseableHttpResponse response = httpClient.execute(post)) {
+    assertEquals(500, response.getStatusLine().getStatusCode());
+    assertEquals("", EntityUtils.toString(response.getEntity(), StandardCharsets.UTF_8));
+    assertNull(response.getFirstHeader(HttpHeaders.CONTENT_TYPE));
+}
     }
 
     public void testNotSuccessfulWithJsonResponseAndSendErrorWithLegacyErrorHandler() throws Exception {
