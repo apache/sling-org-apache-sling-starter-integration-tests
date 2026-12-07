@@ -66,7 +66,7 @@ public class VersionInfoServletTest extends HttpTestBase {
                 .getHostConfiguration()
                 .getParams()
                 .setParameter(
-                        "http.default-headers", List.of(new BasicHeader(HttpHeaders.ACCEPT, CONTENT_TYPE_HTML)));
+                        "http.default-headers", Collections.singletonList(new Header("Accept", CONTENT_TYPE_HTML)));
         getContent(createVersionableNode() + ".V.json", CONTENT_TYPE_HTML, null, 400);
     }
 
