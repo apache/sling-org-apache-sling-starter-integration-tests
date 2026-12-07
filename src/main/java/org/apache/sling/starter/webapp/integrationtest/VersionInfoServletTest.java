@@ -19,11 +19,13 @@
 package org.apache.sling.starter.webapp.integrationtest;
 
 import java.io.IOException;
+import java.util.Collections;
 import java.util.HashMap;
 import java.util.Map;
 
 import jakarta.json.JsonException;
 import jakarta.json.JsonObject;
+import org.apache.commons.httpclient.Header;
 import org.apache.commons.httpclient.HttpException;
 import org.apache.sling.commons.testing.integration.HttpTestBase;
 import org.apache.sling.servlets.post.SlingPostConstants;
@@ -60,6 +62,11 @@ public class VersionInfoServletTest extends HttpTestBase {
     public void testDisabledServlet() throws IOException, JsonException, InterruptedException {
         deleteConfiguration();
         waitUntilSlingIsStable();
+        httpClient
+                .getHostConfiguration()
+                .getParams()
+                .setParameter(
+                        "http.default-headers", Collections.singletonList(new Header("Accept", CONTENT_TYPE_HTML)));
         getContent(createVersionableNode() + ".V.json", CONTENT_TYPE_HTML, null, 400);
     }
 

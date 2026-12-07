@@ -130,6 +130,7 @@ public class ForwardTest extends HttpTestBase {
         // Node C has a property that causes an infinite include loop,
         // Sling must indicate the problem in its response
         final GetMethod get = new GetMethod(nodeUrlC + ".html");
+        get.setRequestHeader("Accept", CONTENT_TYPE_HTML);
         httpClient.executeMethod(get);
         final String content = get.getResponseBodyAsString();
         assertTrue(
