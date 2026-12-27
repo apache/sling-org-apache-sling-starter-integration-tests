@@ -20,6 +20,7 @@ package org.apache.sling.starter.webapp.integrationtest.servlets.resolver.errorh
 
 import java.io.StringReader;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -27,9 +28,12 @@ import java.util.Map;
 import jakarta.json.Json;
 import jakarta.json.JsonObject;
 import jakarta.json.JsonReader;
+import org.apache.commons.httpclient.Header;
 import org.apache.commons.httpclient.NameValuePair;
+import org.apache.commons.httpclient.methods.GetMethod;
 import org.apache.sling.servlets.post.SlingPostConstants;
 import org.apache.sling.starter.webapp.integrationtest.RenderingTestBase;
+import org.apache.sling.starter.webapp.integrationtest.util.ErrorHandlingConfiguration;
 
 /** Test the sling error handling mechanism http://sling.apache.org/site/errorhandling.html*/
 public class ErrorHandlingTest extends RenderingTestBase {
@@ -92,6 +96,11 @@ public class ErrorHandlingTest extends RenderingTestBase {
     private void assertWithRetries(
             String url, int expectedStatus, String expectedContent, String httpMethod, List<NameValuePair> params)
             throws Throwable {
+        httpClient
+                .getHostConfiguration()
+                .getParams()
+                .setParameter(
+                        "http.default-headers", Collections.singletonList(new Header("Accept", CONTENT_TYPE_HTML)));
         final long endTime = System.currentTimeMillis() + RETRY_MAX_TIME_SEC * 1000L;
         Throwable caught = null;
         while (System.currentTimeMillis() < endTime) {
@@ -183,7 +192,45 @@ public class ErrorHandlingTest extends RenderingTestBase {
     /**
      * SLING-7836 - Test an error handling script registered for a json extension
      */
-    public void test_404_errorhandling_JSON_extension() throws Throwable {
+    public void test_404_errorhandling_JSON_extension_with_legacy_error_handler() throws Exception {
+        try (ErrorHandlingConfiguration configuration = new ErrorHandlingConfiguration()) {
+            configuration.useLegacyErrorHandling();
+            assertJsonErrorScript();
+        }
+    }
+
+    public void test_404_errorhandling_JSON_extension() throws Exception {
+        assertEmptyErrorResponse(CONTENT_TYPE_JSON);
+    }
+
+    public void test_404_errorhandling_without_accept_header() throws Exception {
+        assertEmptyErrorResponse(null);
+    }
+
+    public void test_404_errorhandling_with_wildcard_accept_header() throws Exception {
+        assertEmptyErrorResponse("*/*");
+    }
+
+    public void test_404_errorhandling_with_browser_accept_header() throws Exception {
+        assertEmptyErrorResponse("text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8");
+    }
+
+    private void assertEmptyErrorResponse(String accept) throws Exception {
+        GetMethod get = new GetMethod(testNodePath + NOT_EXISTING_NODE_PATH + ".json");
+        if (accept != null) {
+            get.setRequestHeader("Accept", accept);
+        }
+        try {
+            assertEquals(404, httpClient.executeMethod(get));
+            assertEquals(
+                    "Non-HTML errors must not render the custom JSON error script", "", get.getResponseBodyAsString());
+            assertNull("An empty error response has no Content-Type", get.getResponseHeader("Content-Type"));
+        } finally {
+            get.releaseConnection();
+        }
+    }
+
+    private void assertJsonErrorScript() throws Exception {
         final String url = testNodePath + NOT_EXISTING_NODE_PATH + ".json";
         List<NameValuePair> params = new ArrayList<NameValuePair>();
         String json = getContent(url, CONTENT_TYPE_JSON, params, 404, HTTP_METHOD_GET);
